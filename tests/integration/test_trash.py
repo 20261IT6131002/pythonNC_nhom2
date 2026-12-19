@@ -203,3 +203,62 @@ def test_unsupported_old_rows_do_not_starve_bounded_retention(trash_core):
     assert PurgeWorker(trash, clock).run_once(limit=1).purged == 1
     assert db.notes.find_one({"_id": ObjectId(unsupported.note_id)}) is not None
     assert db.notes.find_one({"_id": ObjectId(eligible.note_id)}) is None
+
+
+def test_retention_before_exact_and_after_30_days_with_opt_in_toggle(
+    trash_core, mongo_database, monkeypatch
+):
+    from unittest.mock import MagicMock
+
+    import noteapp.bootstrap as bootstrap
+    from noteapp.application.services.draft_recovery import DraftRecoveryService
+    from tests.draft_fakes import FakeDraftStore
+
+    db, clock, notes, _, trash = trash_core
+    _, config = mongo_database
+    now = clock.now()
+    ages = {
+        "before": timedelta(days=29, hours=23, minutes=59, seconds=59),
+        "exact": timedelta(days=30),
+        "after": timedelta(days=30, seconds=1),
+    }
+    ids = {}
+    for label, age in ages.items():
+        clock.value = now - age
+        saved = make_note(trash_core, label)
+        trash.move_to_trash(saved.note_id, 1, clock.now())
+        ids[label] = saved.note_id
+
+    captured = []
+
+    def fake_window(*_args, **kwargs):
+        captured.append(kwargs["maintenance"])
+        window = MagicMock()
+        return window
+
+    monkeypatch.setattr(bootstrap, "AppWindow", fake_window)
+    monkeypatch.setattr(bootstrap, "SystemClock", lambda: clock)
+    clock.value = now
+
+    # Default configuration keeps retention disabled: bootstrap passes maintenance=None.
+    monkeypatch.delenv("NOTEAPP_ENABLE_RETENTION", raising=False)
+    runtime_off = bootstrap.build_runtime(
+        config, drafts=DraftRecoveryService(FakeDraftStore(), notes, clock)
+    )
+    runtime_off.close()
+    assert captured[-1] is None
+    assert db.notes.count_documents({}) == 3
+
+    # Opt-in enabled: bootstrap wires maintenance, purging exact 30-day and older records only.
+    monkeypatch.setenv("NOTEAPP_ENABLE_RETENTION", "1")
+    runtime_on = bootstrap.build_runtime(
+        config, drafts=DraftRecoveryService(FakeDraftStore(), notes, clock)
+    )
+    try:
+        assert callable(captured[-1])
+        captured[-1]()
+    finally:
+        runtime_on.close()
+    assert db.notes.find_one({"_id": ObjectId(ids["before"])}) is not None
+    assert db.notes.find_one({"_id": ObjectId(ids["exact"])}) is None
+    assert db.notes.find_one({"_id": ObjectId(ids["after"])}) is None

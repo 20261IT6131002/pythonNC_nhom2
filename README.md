@@ -86,6 +86,25 @@ python -m noteapp.main
 Sau khi cài package, cũng có thể dùng entry point `noteapp` trong venv
 (Windows: `.\.venv\Scripts\noteapp.exe`).
 
+### Chạy MongoDB riêng ở cổng khác (khi cổng 27017 đã được sử dụng)
+
+Nếu máy đã có dịch vụ/container khác chiếm cổng `27017`, khởi chạy một container
+MongoDB cô lập ở cổng `27018` (giữ dữ liệu qua named volume `noteapp_dev_data`):
+
+```bash
+docker run -d --name noteapp-mongo -p 127.0.0.1:27018:27017 -v noteapp_dev_data:/data/db mongo:7.0
+
+export NOTEAPP_MONGO_URI="mongodb://127.0.0.1:27018"
+export NOTEAPP_DB_NAME="noteapp_dev"
+
+python scripts/create_indexes.py
+python scripts/seed_notes.py --count 35   # tùy chọn: nạp 3 danh mục và 35 ghi chú mẫu
+python -m noteapp.main
+```
+
+Ở các lần chạy sau, chỉ cần `docker start noteapp-mongo`, export lại biến môi trường
+và chạy `python -m noteapp.main` (dừng bằng `docker stop noteapp-mongo`).
+
 ### Dừng MongoDB phát triển
 
 ```powershell
@@ -119,11 +138,12 @@ Cấu hình hiện tại chỉ cho phép MongoDB loopback và tên DB phát tri�
 ### Ghi chú, tìm kiếm và danh mục
 
 - **Ctrl+N** tạo ghi chú, **Ctrl+S** lưu, **Ctrl+F** đưa con trỏ vào ô tìm kiếm.
-- Tiêu đề sau trim dài 1–250 ký tự. Chọn mức ưu tiên **Cao / Vừa / Thấp** và danh mục
-  trong editor. **Quản lý danh mục** cho phép tạo, đổi tên, đổi màu hoặc xóa.
+- Tiêu đề sau trim dài 1–250 ký tự. Chọn mức ưu tiên **Cao (3) / Vừa (2) / Thấp (1)**
+  và danh mục trong editor. **Quản lý danh mục** cho phép tạo, đổi tên, đổi màu hoặc xóa.
 - Danh mục có tên duy nhất sau chuẩn hóa trim/NFC/casefold. Không xóa được danh mục
   còn ghi chú tham chiếu, kể cả ghi chú trong thùng rác.
-- **Tải thêm** lấy trang tiếp theo, mặc định 30 ghi chú. **Ghim / Bỏ ghim** hoặc phím
+- **Tải thêm** lấy trang tiếp theo, mặc định 30 ghi chú (con trỏ phân trang được ký
+  HMAC-SHA256 theo phiên và gắn dấu vân tay bộ lọc). **Ghim / Bỏ ghim** hoặc phím
   **P** trên card đưa ghi chú lên đầu các kết quả phù hợp bộ lọc.
 - Tìm kiếm dùng token/phrase của MongoDB, không phải substring. Các test hiện tại
   ghi nhận `học` và `hoc` cùng khớp; ngữ nghĩa tiếng Việt đầy đủ vẫn chờ chốt AC-06d.
@@ -177,8 +197,11 @@ Thư mục bản nháp mặc định:
 Chỉ một app được ghi vào cùng profile. Giữ ổn định đường dẫn profile và credential
 store; mất khóa sẽ không tự tạo khóa thay thế cho ciphertext cũ. Nếu keyring không
 khả dụng, app cảnh báo và giữ nội dung trong RAM, không ghi plaintext dự phòng.
-Snapshot tối đa 1 MiB serialized UTF-8; thoát đột ngột chỉ khôi phục được snapshot
-đã ghi thành công, không bảo đảm giữ các phím gõ trong cửa sổ debounce cuối.
+Ghi chú khóa và snapshot bản nháp giới hạn tối đa **1 MiB** (1.048.576 byte UTF-8);
+ghi chú thường chỉ bị giới hạn bởi kích thước tài liệu BSON 16 MiB của MongoDB — khi
+nội dung vượt 1 MiB, app cảnh báo không thể lưu nháp cục bộ nhưng vẫn giữ nội dung
+trong editor để người dùng bấm **Lưu** lên MongoDB. Thoát đột ngột chỉ khôi phục được
+snapshot đã ghi thành công, không bảo đảm giữ các phím gõ trong cửa sổ debounce cuối.
 
 ### Xuất tài liệu và thống kê
 
@@ -238,9 +261,14 @@ Kiểm tra wheel cài thật, mã hóa, bản nháp và font PDF:
 ### Kết quả QA tham chiếu
 
 [QA ngày 13/11/2026](docs/testing/QA_SRS_V2_2026-11-13.md) trên baseline `bfbaaa2`
-ghi nhận **817 test đạt, 1 POSIX skip**. Sau sửa thông báo Windows: **586 unit/contract
-và 7 UI đạt**, coverage domain/application khoảng **92%**; người chạy xác nhận popup thật.
-[RTM từng AC](docs/testing/qa-srs-v2-2026-11-13/RTM.csv) có số đo và giới hạn tương ứng.
+ghi nhận **817 test đạt, 1 POSIX skip**. Sau sửa thông báo Windows (`70617f5`): **586
+unit/contract và 7 UI đạt**, coverage domain/application khoảng **92%**; người chạy
+xác nhận popup thật. Sau đợt cập nhật phản hồi đợt 3 (`fix/dot3-review-feedback`):
+**606 unit/contract và 7 UI đạt**, coverage domain/application đạt **94%** (bổ sung
+kiểm thử biên 1 MiB / BSON 16 MiB, thứ tự `priority_rank` trong nhóm ghim, ngưỡng ảnh
+1 MiB, xác thực HMAC con trỏ phân trang, mốc retention 30 ngày opt-in và sửa lỗi nút
+chuyển chế độ sidebar). [RTM từng AC](docs/testing/qa-srs-v2-2026-11-13/RTM.csv) có
+số đo và giới hạn tương ứng.
 
 Các kết quả này không đồng nghĩa nghiệm thu toàn bộ SRS: RAM 15 phút bị gián đoạn,
 FPS/cold-cache và ma trận native OS chưa hoàn tất. UI search P95 lần đầu 202,04 ms,

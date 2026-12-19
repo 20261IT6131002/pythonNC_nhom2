@@ -168,3 +168,18 @@ def test_db_unavailable_mapped():
     with create_client(config) as client, pytest.raises(RepositoryUnavailable) as error:
         MongoNoteRepository(client[config.db_name]).list_recent(30)
     assert "127.0.0.1" not in str(error.value)
+
+
+def test_plain_note_one_mib_over_one_mib_and_bson_limit(mongo_core):
+    _, _, notes, _, _, create = mongo_core
+    exact_one_mib = "a" * (1024 * 1024)
+    over_one_mib = "b" * (1024 * 1024 + 1024)
+    saved_exact = create.execute(command(title="Exact 1 MiB", content=exact_one_mib))
+    saved_over = create.execute(command(title="Over 1 MiB", content=over_one_mib))
+    assert len(notes.find_by_id(saved_exact.note_id).content.encode("utf-8")) == 1024 * 1024
+    assert len(notes.find_by_id(saved_over.note_id).content.encode("utf-8")) == 1024 * 1024 + 1024
+
+    # Exceeding MongoDB's 16 MiB BSON document limit fails cleanly via ValidationError.
+    too_large_for_bson = "c" * (16 * 1024 * 1024)
+    with pytest.raises(ValidationError):
+        create.execute(command(title="Over BSON", content=too_large_for_bson))

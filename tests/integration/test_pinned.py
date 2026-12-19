@@ -255,3 +255,45 @@ def test_old_recent_cursor_is_rejected():
     ).decode()
     with pytest.raises(ValidationError):
         decode_cursor(old)
+
+
+def test_priority_rank_order_within_pin_groups_and_pagination(mongo_database):
+    database = mongo_database[0]
+    notes = MongoNoteRepository(database)
+    now = FakeClock().now()
+    assert (Priority.HIGH.rank, Priority.MEDIUM.rank, Priority.LOW.rank) == (3, 2, 1)
+
+    for index, (pinned, priority) in enumerate(
+        (
+            (True, Priority.LOW),
+            (True, Priority.HIGH),
+            (True, Priority.MEDIUM),
+            (False, Priority.LOW),
+            (False, Priority.HIGH),
+            (False, Priority.MEDIUM),
+        )
+    ):
+        notes.create(
+            note(
+                title=f"{'P' if pinned else 'U'}-{priority.value}",
+                priority=priority,
+                created_at=now,
+                updated_at=now + timedelta(seconds=index),
+                is_pinned=pinned,
+            ),
+            f"prio-{index}",
+        )
+
+    query = SearchNotes(MongoSearchRepository(database), timezone.utc)
+    ordered = collect(
+        query,
+        SearchNotesCriteria(sort=SortMode.PRIORITY, direction=SortDirection.DESC, limit=2),
+    )
+    assert [(item.is_pinned, item.priority) for item in ordered] == [
+        (True, Priority.HIGH),
+        (True, Priority.MEDIUM),
+        (True, Priority.LOW),
+        (False, Priority.HIGH),
+        (False, Priority.MEDIUM),
+        (False, Priority.LOW),
+    ]

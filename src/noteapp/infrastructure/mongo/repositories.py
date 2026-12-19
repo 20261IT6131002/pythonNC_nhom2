@@ -8,7 +8,7 @@ from typing import ParamSpec, TypeVar
 
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.database import Database
-from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.errors import DocumentTooLarge, DuplicateKeyError, OperationFailure, PyMongoError
 
 from noteapp.application.dto.locked_content import LockedContent
 from noteapp.application.ports.note_repository import NotePage
@@ -47,6 +47,16 @@ def database_errors(method: Callable[P, R]) -> Callable[P, R]:
     def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
             return method(*args, **kwargs)
+        except DocumentTooLarge:
+            raise ValidationError(
+                "Note exceeds the maximum MongoDB document size (16 MiB)."
+            ) from None
+        except OperationFailure as error:
+            if error.code == 10334:
+                raise ValidationError(
+                    "Note exceeds the maximum MongoDB document size (16 MiB)."
+                ) from None
+            raise RepositoryUnavailable("Database operation was not acknowledged.") from None
         except PyMongoError:
             raise RepositoryUnavailable("Database operation was not acknowledged.") from None
 
