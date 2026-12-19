@@ -455,8 +455,8 @@ class NoteEditor(ttk.Frame):
 
         if state.secure_error == ErrorCode.VALIDATION:
             text = (
-                "Không thể lưu nháp an toàn: dữ liệu vượt giới hạn hoặc không hợp lệ. "
-                "Nội dung vẫn ở đây."
+                "Không thể lưu nháp an toàn: dữ liệu vượt giới hạn 1 MiB hoặc không hợp lệ. "
+                "Nội dung vẫn ở đây; bạn vẫn có thể bấm Lưu lên máy chủ."
             )
 
         self.sync_status.configure(

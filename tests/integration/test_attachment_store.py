@@ -21,14 +21,22 @@ class TestMongoAttachmentStore(AttachmentStoreContract):
 
 def test_inline_lives_in_blob_collection_and_large_in_gridfs(mongo_database, store):
     database = mongo_database[0]
-    small = store.put("a" * 24, image(INLINE_MAX_BYTES), "s.png")
-    large = store.put("a" * 24, image(INLINE_MAX_BYTES + 1), "l.png")
-    assert database.attachment_blobs.count_documents({}) == 1
+    below = store.put("a" * 24, image(INLINE_MAX_BYTES - 1), "below.png")
+    exact = store.put("a" * 24, image(INLINE_MAX_BYTES), "exact.png")
+    above = store.put("a" * 24, image(INLINE_MAX_BYTES + 1), "above.png")
+    assert below.storage_kind.value == "INLINE"
+    assert exact.storage_kind.value == "INLINE"
+    assert above.storage_kind.value == "GRIDFS"
+    assert len(store.get(below)) == INLINE_MAX_BYTES - 1
+    assert len(store.get(exact)) == INLINE_MAX_BYTES
+    assert len(store.get(above)) == INLINE_MAX_BYTES + 1
+    assert database.attachment_blobs.count_documents({}) == 2
     assert database["attachments.files"].count_documents({}) == 1
     assert database["attachments.files"].find_one()["metadata"]["owner_note_id"] == "a" * 24
     assert database.notes.count_documents({}) == 0  # payloads never touch note documents
-    store.delete(small)
-    store.delete(large)
+    store.delete(below)
+    store.delete(exact)
+    store.delete(above)
     assert database.attachment_blobs.count_documents({}) == 0
     assert database["attachments.files"].count_documents({}) == 0
     assert database["attachments.chunks"].count_documents({}) == 0

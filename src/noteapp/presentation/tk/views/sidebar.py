@@ -72,7 +72,7 @@ class Sidebar(ScrolledFrame):
             text="Tất cả ghi chú",
             image=self.icons.get("note"),
             compound="left",
-            command=lambda: self._mode("active"),
+            command=lambda: self._select_mode("active"),
             bootstyle="primary-outline",
         )
         self.active_button.pack(fill="x", pady=(0, 4))
@@ -81,7 +81,7 @@ class Sidebar(ScrolledFrame):
             text="Thùng rác",
             image=self.icons.get("delete"),
             compound="left",
-            command=lambda: self._mode("trash"),
+            command=lambda: self._select_mode("trash"),
             bootstyle="secondary-outline",
         )
         self.trash_button.pack(fill="x", pady=(0, 14))
@@ -169,7 +169,7 @@ class Sidebar(ScrolledFrame):
         if not self._loading and self.on_change is not None:
             self.on_change()
 
-    def _mode(self, mode: str) -> None:
+    def _select_mode(self, mode: str) -> None:
         if self.on_mode is not None:
             self.on_mode(mode)
 

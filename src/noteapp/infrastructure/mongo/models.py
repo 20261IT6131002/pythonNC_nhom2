@@ -1,6 +1,7 @@
 """Only this adapter boundary converts between opaque IDs and BSON."""
 
 import base64
+import hmac
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -14,6 +15,7 @@ from noteapp.domain.entities.note import LOCKED_TITLE, LockedNote, Note
 from noteapp.domain.entities.reminder import Reminder
 from noteapp.domain.errors import ValidationError
 from noteapp.domain.value_objects.attachment_ref import AttachmentRef
+from noteapp.infrastructure.mongo.query_cursor import cursor_mac
 
 
 def object_id(value: str) -> ObjectId:
@@ -175,20 +177,29 @@ def category_from_document(document: dict[str, Any]) -> Category:
     )
 
 
-def encode_cursor(note: Note) -> str:
+def encode_cursor(note: Note, *, mac_key: bytes | None = None) -> str:
     # Mongo stores milliseconds: encode the timestamp read back from Mongo.
-    payload = json.dumps([2, note.is_pinned, note.updated_at.isoformat(), note.id])
-    return base64.urlsafe_b64encode(payload.encode()).decode()
+    body = [2, note.is_pinned, note.updated_at.isoformat(), note.id]
+    payload = json.dumps([*body, cursor_mac(body, mac_key=mac_key)], separators=(",", ":"))
+    return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
 
 
-def decode_cursor(cursor: str) -> tuple[bool, datetime, ObjectId]:
+def decode_cursor(cursor: str, *, mac_key: bytes | None = None) -> tuple[bool, datetime, ObjectId]:
     try:
         if not isinstance(cursor, str) or len(cursor) > 512:
             raise ValueError
         payload = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
-        if not isinstance(payload, list) or len(payload) != 4:
+        if not isinstance(payload, list) or len(payload) != 5:
             raise ValueError
-        if type(payload[0]) is not int or payload[0] != 2 or type(payload[1]) is not bool:
+        if (
+            type(payload[0]) is not int
+            or payload[0] != 2
+            or type(payload[1]) is not bool
+            or not isinstance(payload[4], str)
+        ):
+            raise ValueError
+        expected_mac = cursor_mac(payload[:4], mac_key=mac_key)
+        if not hmac.compare_digest(payload[4], expected_mac):
             raise ValueError
         timestamp = datetime.fromisoformat(payload[2])
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:

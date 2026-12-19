@@ -192,6 +192,9 @@ def test_debounce_slow_io_stale_dirty_text_and_close(monkeypatch):
         app.sidebar.yview_moveto(1)
         app.root.update()
         assert app.sidebar.reset_button.winfo_ismapped()
+        app.sidebar.active_button.invoke()
+        app.sidebar.trash_button.invoke()
+        app.sidebar.active_button.invoke()
         app.sidebar.text.set("pending")
         assert app._debounce_id is not None
     finally:

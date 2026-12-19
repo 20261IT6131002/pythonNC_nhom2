@@ -113,6 +113,7 @@ class DraftPresenter:
                 state.source_locked,
             )
         except Exception:
+            self._cancel_timer()
             self._failed(state.draft_id, ErrorCode.VALIDATION)
             return
 

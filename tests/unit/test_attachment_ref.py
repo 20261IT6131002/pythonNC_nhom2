@@ -32,12 +32,14 @@ def ref(**changes):
     ("size", "kind"),
     [
         (1, "INLINE"),
+        (INLINE_MAX_BYTES - 1, "INLINE"),
         (INLINE_MAX_BYTES, "INLINE"),
         (INLINE_MAX_BYTES + 1, "GRIDFS"),
         (MAX_IMAGE_BYTES, "GRIDFS"),
     ],
 )
 def test_size_boundaries(size, kind):
+    assert INLINE_MAX_BYTES == 1_048_576
     assert storage_kind_for(size) == kind
 
 

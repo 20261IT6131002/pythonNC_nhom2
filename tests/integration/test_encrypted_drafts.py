@@ -159,6 +159,23 @@ def test_duplicate_and_oversized_payloads_are_rejected():
         encode_draft_payload(draft(content="x" * (1024 * 1024)))
 
 
+def test_serialized_one_mib_draft_boundary(tmp_path):
+    store = make_store(tmp_path, FakeSecretStore())
+    base = draft(content="")
+    overhead = len(encode_draft_payload(base))
+    exact = replace(base, content="x" * (1024 * 1024 - overhead))
+    oversized = replace(base, revision=2, content="x" * (1024 * 1024 - overhead + 1))
+    assert len(encode_draft_payload(exact)) == 1024 * 1024
+    try:
+        assert store.save_if_newer(exact) is True
+        assert store.get(exact.draft_id) == exact
+        with pytest.raises(ValidationError):
+            store.save_if_newer(oversized)
+        assert store.get(exact.draft_id) == exact
+    finally:
+        store.close()
+
+
 @pytest.mark.parametrize(
     "field,value",
     [

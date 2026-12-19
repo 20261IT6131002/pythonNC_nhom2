@@ -164,3 +164,19 @@ def test_explicit_discard_of_current_draft_rotates_identity_for_later_edits():
     scheduler.fire()
     drafts.handle(runner.complete())
     assert store.get(editor.state.draft_id).content == "new content after discard"
+
+
+def test_oversized_content_disables_draft_autosave_with_warning_but_allows_remote_save():
+    editor, drafts, store, notes, runner, scheduler, _, _ = presenters()
+    oversized = "a" * (1024 * 1024 + 1)
+    change(editor, oversized)
+    assert not scheduler.tasks and not store.items
+    assert editor.state.sync == SyncState.SECURE_AUTOSAVE_DISABLED
+    assert editor.state.secure_error == ErrorCode.VALIDATION
+    assert editor.state.content == oversized
+
+    assert editor.save() is True
+    editor.handle(runner.complete())
+    assert editor.state.phase == EditorPhase.SAVED
+    assert len(notes.items) == 1
+    assert next(iter(notes.items.values())).content == oversized
